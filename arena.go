@@ -133,16 +133,30 @@ var (
 
 type ArenaMark uint64
 
+const (
+	// markOffsetBits is the number of low bits of an ArenaMark holding the chunk offset.
+	markOffsetBits = 40
+	// maxChunkSize is the largest single chunk representable in an ArenaMark (1 TiB).
+	maxChunkSize   = uint64(1) << markOffsetBits
+	markOffsetMask = maxChunkSize - 1
+)
+
+// ErrChunkTooLarge is returned when a chunk exceeds the maximum representable size.
+var ErrChunkTooLarge = errors.New("arena chunk size exceeds 1 TiB limit")
+
 func makeMark(chunkIdx int, off uint64) ArenaMark {
-	return ArenaMark((uint64(chunkIdx) << 32) | (off & 0xFFFFFFFF))
+	return ArenaMark((uint64(chunkIdx) << markOffsetBits) | (off & markOffsetMask))
 }
 
 func parseMark(mark ArenaMark) (chunkIdx int, off uint64) {
 	u := uint64(mark)
-	return int(u >> 32), u & 0xFFFFFFFF
+	return int(u >> markOffsetBits), u & markOffsetMask
 }
 
 func newChunk(size int, guardPages bool) (*chunk, error) {
+	if size > 0 && uint64(size) > maxChunkSize {
+		return nil, ErrChunkTooLarge
+	}
 	var buf []byte
 	var release func([]byte) error
 	var err error
@@ -161,9 +175,21 @@ func newChunk(size int, guardPages bool) (*chunk, error) {
 	}, nil
 }
 
+// NewArena creates an Arena and panics on invalid size or allocation failure.
+// Use NewArenaOrErr to handle failure without panicking.
 func NewArena(size int, opts ...ArenaOption) *Arena {
+	a, err := NewArenaOrErr(size, opts...)
+	if err != nil {
+		panic(err.Error())
+	}
+	return a
+}
+
+// NewArenaOrErr creates an Arena, returning an error on invalid size or
+// backing memory allocation failure.
+func NewArenaOrErr(size int, opts ...ArenaOption) (*Arena, error) {
 	if size <= 0 {
-		panic("arena size must be > 0")
+		return nil, ErrInvalidAllocSize
 	}
 	a := &Arena{
 		chunkSize:       size,
@@ -177,16 +203,21 @@ func NewArena(size int, opts ...ArenaOption) *Arena {
 
 	chk, err := newChunk(a.chunkSize, a.guardPages)
 	if err != nil {
-		panic(err.Error())
+		return nil, err
 	}
 	a.chunks = []*chunk{chk}
 	a.active.Store(chk)
 
+	// Safety net: arenas should be closed explicitly. A finalizer-driven close is
+	// recorded as a leak so it is observable via metrics.
 	runtime.SetFinalizer(a, func(arena *Arena) {
+		if atomic.LoadUint32(&arena.closed) == 0 {
+			GlobalMetrics.RecordArenaLeaked()
+		}
 		_ = arena.Close()
 	})
 	GlobalMetrics.RecordArenaCreated(a.chunkSize)
-	return a
+	return a, nil
 }
 
 func NewFixedArena(size int) *Arena {
@@ -910,13 +941,23 @@ type LocalArena struct {
 }
 
 // NewLocalArena creates an unsynchronized bump allocator with geometric growth.
+// Panics on invalid size or allocation failure; see NewLocalArenaOrErr.
 func NewLocalArena(size int) *LocalArena {
+	la, err := NewLocalArenaOrErr(size)
+	if err != nil {
+		panic(err.Error())
+	}
+	return la
+}
+
+// NewLocalArenaOrErr is the non-panicking variant of NewLocalArena.
+func NewLocalArenaOrErr(size int) (*LocalArena, error) {
 	if size <= 0 {
-		panic("arena size must be > 0")
+		return nil, ErrInvalidAllocSize
 	}
 	chk, err := newChunk(size, false)
 	if err != nil {
-		panic(err.Error())
+		return nil, err
 	}
 	la := &LocalArena{
 		chunks:    []*chunk{chk},
@@ -924,9 +965,12 @@ func NewLocalArena(size int) *LocalArena {
 		chunkSize: size,
 	}
 	runtime.SetFinalizer(la, func(a *LocalArena) {
+		if !a.closed {
+			GlobalMetrics.RecordArenaLeaked()
+		}
 		_ = a.Close()
 	})
-	return la
+	return la, nil
 }
 
 func (la *LocalArena) Alloc(n int) []byte {

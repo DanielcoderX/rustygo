@@ -188,6 +188,10 @@ func (s *JSONScanner) scanNumber() (JSONTokenType, string, error) {
 			break
 		}
 	}
-	numStr := string(s.data[start:s.pos])
+	if s.pos == start {
+		return JSONTokenNone, "", ErrMalformedJSON
+	}
+	// Zero-copy view into the input buffer; valid as long as the input is unmodified.
+	numStr := unsafe.String(&s.data[start], s.pos-start)
 	return JSONTokenNumber, numStr, nil
 }

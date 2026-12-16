@@ -4,7 +4,7 @@ Demonstrates calling RustyGo's arena memory engine directly from Rust via the C-
 
 ## Prerequisites
 
-- Go 1.23+
+- Go 1.25+
 - Rust 1.70+ with `cargo`
 
 ## How to Run

@@ -65,6 +65,8 @@ flowchart TD
 | **Standard Go Heap Allocation (`make([]byte, 256)`)** | **50.80 ns** | **256 B** | **1 allocs** | Baseline |
 | **Standard Go JSON (`encoding/json.Unmarshal`)** | **955.1 ns** | **280 B** | **7 allocs** | Baseline |
 
+> *Note: the JSON scanner benchmark loop includes `Arena.EnterScope` (one small `Scope` heap allocation per iteration). The scanner itself performs 0 allocations (`codec/alloc_test.go`). The row above predates the zero-copy number-token change.*
+
 > *Note: Microbenchmarks measure isolated allocation latency and deallocation overhead under synthetic loop conditions, not full end-to-end application throughput.*
 
 ---

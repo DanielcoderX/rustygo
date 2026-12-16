@@ -60,6 +60,8 @@ go test -bench=. -benchmem ./rustygo_test/benchmarks/...
 | **RustyGo Arena JSON Scanner (`codec.JSONScanner`)** | **239.8 ns** | **100 B** | **2 allocs** | **~4.0x faster** |
 | **Standard Library (`encoding/json.Unmarshal`)** | **955.1 ns** | **280 B** | **7 allocs** | Baseline |
 
+> *Note: the JSON scanner benchmark loop includes `Arena.EnterScope` (one small `Scope` heap allocation per iteration). The scanner itself performs 0 allocations (`codec/alloc_test.go`). The row above predates the zero-copy number-token change.*
+
 ---
 
 ## Reproducing Benchmarks Locally

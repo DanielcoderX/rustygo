@@ -14,6 +14,12 @@ type MetricsTracker struct {
 	activeScopes         atomic.Int64
 	highWaterMarkBytes   atomic.Int64
 	gcBypassedBytesTotal atomic.Uint64
+	leakedArenas         atomic.Uint64
+}
+
+// RecordArenaLeaked tracks an arena reclaimed by its finalizer instead of an explicit Close.
+func (m *MetricsTracker) RecordArenaLeaked() {
+	m.leakedArenas.Add(1)
 }
 
 // GlobalMetrics is the singleton metrics tracker for the process.
@@ -64,6 +70,7 @@ type MetricsSnapshot struct {
 	ActiveScopes         int64  `json:"active_scopes"`
 	HighWaterMarkBytes   int64  `json:"high_water_mark_bytes"`
 	GCBypassedBytesTotal uint64 `json:"gc_bypassed_bytes_total"`
+	LeakedArenas         uint64 `json:"leaked_arenas_total"`
 }
 
 // Snapshot returns current metrics copy.
@@ -74,6 +81,7 @@ func (m *MetricsTracker) Snapshot() MetricsSnapshot {
 		ActiveScopes:         m.activeScopes.Load(),
 		HighWaterMarkBytes:   m.highWaterMarkBytes.Load(),
 		GCBypassedBytesTotal: m.gcBypassedBytesTotal.Load(),
+		LeakedArenas:         m.leakedArenas.Load(),
 	}
 }
 
@@ -99,7 +107,11 @@ rustygo_arena_high_water_bytes %d
 # HELP rustygo_arena_gc_bypassed_bytes_total Cumulative bytes allocated in arenas bypassing Go runtime GC.
 # TYPE rustygo_arena_gc_bypassed_bytes_total counter
 rustygo_arena_gc_bypassed_bytes_total %d
-`, snap.AllocatedBytes, snap.ActiveArenas, snap.ActiveScopes, snap.HighWaterMarkBytes, snap.GCBypassedBytesTotal)
+
+# HELP rustygo_arena_leaked_total Arenas reclaimed by the finalizer without an explicit Close.
+# TYPE rustygo_arena_leaked_total counter
+rustygo_arena_leaked_total %d
+`, snap.AllocatedBytes, snap.ActiveArenas, snap.ActiveScopes, snap.HighWaterMarkBytes, snap.GCBypassedBytesTotal, snap.LeakedArenas)
 }
 
 // MetricsHandler returns an HTTP handler serving Prometheus metrics.
