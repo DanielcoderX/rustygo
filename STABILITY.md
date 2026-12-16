@@ -1,6 +1,6 @@
 # RustyGo Stability Contract & Compatibility Promise
 
-**Current Milestone**: `v1.0.0` (Production General Availability)  
+**Current Milestone**: `v1.1.1` (Production General Availability)  
 **SemVer Guarantee**: Strict Semantic Versioning 2.0.0
 
 ---
@@ -34,6 +34,6 @@ RustyGo requires Go 1.25 or newer (the minimum is set by `go.mod`):
 Every release in the `v1.x` lineage guarantees the following runtime invariants:
 
 1. **Unknown Defaults to Heap Fallback**: If Static Single Assignment (SSA) dataflow cannot mathematically prove an allocation's lifetime, it is routed to standard Go GC heap. Safety is never sacrificed for performance.
-2. **Zero-Copy Invariant**: `AllocSlice`, `AllocValue` and `JSONScanner` perform zero Go heap allocations when executed against an already-entered `Scope` (enforced by `testing.AllocsPerRun` tests in `codec/alloc_test.go`). `Arena.EnterScope` itself allocates the small `Scope` handle. `NewMsgPackDecoder`, `NewProtoDecoder` and `ReadResponseBody` are zero-copy over their input buffers but are not covered by this hard guarantee.
+2. **Zero-Copy Invariant**: `AllocSlice`, `AllocValue`, `JSONScanner`, `MsgPackDecoder`, `ProtoDecoder`, `codec.Reader`, `ReadResponseBody`, and local `Arena.EnterScope`/`Scope.Exit` perform zero Go heap allocations when operating on an active `Scope` (enforced by `testing.AllocsPerRun` tests in `codec/alloc_test.go` and `client_test.go`).
 3. **Hardware Isolation**: Hardware guard pages use OS kernel memory flags (`PAGE_NOACCESS` on Windows, `PROT_NONE` on Unix) to convert memory overruns into deterministic SIGSEGV traps.
 4. **Data Race Freedom**: Multi-chunk allocators, sessions, and `ShardedArenaPool` instances pass the Go runtime race detector (`-race`) under continuous high concurrency.

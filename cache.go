@@ -47,11 +47,11 @@ func (g *cacheGeneration) close() {
 // ArenaCache is a zero-GC generational cache.
 // Memory is partitioned into two rotating arenas, completely avoiding Go GC pointer scanning.
 type ArenaCache struct {
-	mu            sync.RWMutex
-	active        *cacheGeneration
-	old           *cacheGeneration
-	maxGenBytes   int
-	closed        bool
+	mu          sync.RWMutex
+	active      *cacheGeneration
+	old         *cacheGeneration
+	maxGenBytes int
+	closed      bool
 }
 
 // NewArenaCache creates a new generational arena cache with the specified byte limit per generation.
@@ -66,6 +66,39 @@ func NewArenaCache(maxGenBytes int) *ArenaCache {
 	}
 }
 
+// setLocked stores a key-value pair in the active generation. Caller must hold c.mu.Lock().
+func (c *ArenaCache) setLocked(key string, val []byte) []byte {
+	entryBytes := len(key) + len(val)
+	if c.active.used+entryBytes > c.maxGenBytes {
+		// Rotate generations: old is cleared, active becomes old, old becomes new active
+		c.old.reset()
+		c.old, c.active = c.active, c.old
+	}
+
+	var kBuf []byte
+	var kStr string
+	if len(key) > 0 {
+		kBuf = AllocSlice[byte](c.active.scope, len(key))
+		copy(kBuf, key)
+		kStr = unsafe.String(&kBuf[0], len(kBuf))
+	}
+
+	var vBuf []byte
+	if len(val) > 0 {
+		vBuf = AllocSlice[byte](c.active.scope, len(val))
+		copy(vBuf, val)
+	} else if val != nil {
+		vBuf = []byte{}
+	}
+
+	c.active.entries[kStr] = cacheEntry{
+		key: kBuf,
+		val: vBuf,
+	}
+	c.active.used += entryBytes
+	return vBuf
+}
+
 // Set stores a key-value pair in the active arena generation.
 func (c *ArenaCache) Set(key string, val []byte) {
 	c.mu.Lock()
@@ -74,26 +107,7 @@ func (c *ArenaCache) Set(key string, val []byte) {
 	if c.closed {
 		return
 	}
-
-	entryBytes := len(key) + len(val)
-	if c.active.used+entryBytes > c.maxGenBytes {
-		// Rotate generations: old is cleared, active becomes old, old becomes new active
-		c.old.reset()
-		c.old, c.active = c.active, c.old
-	}
-
-	kBuf := AllocSlice[byte](c.active.scope, len(key))
-	copy(kBuf, key)
-
-	vBuf := AllocSlice[byte](c.active.scope, len(val))
-	copy(vBuf, val)
-
-	kStr := unsafe.String(&kBuf[0], len(kBuf))
-	c.active.entries[kStr] = cacheEntry{
-		key: kBuf,
-		val: vBuf,
-	}
-	c.active.used += entryBytes
+	c.setLocked(key, val)
 }
 
 // Get retrieves a value from the cache.
@@ -110,15 +124,30 @@ func (c *ArenaCache) Get(key string) ([]byte, bool) {
 		return e.val, true
 	}
 
-	// Check old generation
-	if e, ok := c.old.entries[key]; ok {
-		c.mu.RUnlock()
-		// Promote to active generation asynchronously or on next lock
-		c.Set(key, e.val)
-		return e.val, true
+	// Check old generation; if present, promote safely under write lock.
+	_, inOld := c.old.entries[key]
+	c.mu.RUnlock()
+	if !inOld {
+		return nil, false
 	}
 
-	c.mu.RUnlock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return nil, false
+	}
+	if e, ok := c.active.entries[key]; ok {
+		return e.val, true
+	}
+	if e, ok := c.old.entries[key]; ok {
+		val := e.val
+		if c.active.used+len(key)+len(val) > c.maxGenBytes && len(val) > 0 {
+			// Rotating will reset c.old before copying; snapshot bytes first to avoid aliasing overwrite.
+			val = append([]byte(nil), val...)
+		}
+		promoted := c.setLocked(key, val)
+		return promoted, true
+	}
 	return nil, false
 }
 
@@ -128,7 +157,7 @@ func (c *ArenaCache) GetScope(key string, scope *Scope) ([]byte, bool) {
 	if !ok {
 		return nil, false
 	}
-	if scope == nil {
+	if scope == nil || len(val) == 0 {
 		return val, true
 	}
 

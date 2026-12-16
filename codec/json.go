@@ -132,6 +132,9 @@ func (s *JSONScanner) scanString(scope *rg.Scope) (string, error) {
 			s.pos++ // skip closing quote
 
 			if !escaped {
+				if len(raw) == 0 {
+					return "", nil
+				}
 				// Allocate directly in arena
 				if scope != nil {
 					buf := rg.AllocSlice[byte](scope, len(raw))
@@ -145,6 +148,9 @@ func (s *JSONScanner) scanString(scope *rg.Scope) (string, error) {
 			unquoted, err := strconv.Unquote(`"` + string(raw) + `"`)
 			if err != nil {
 				return "", err
+			}
+			if len(unquoted) == 0 {
+				return "", nil
 			}
 			if scope != nil {
 				buf := rg.AllocSlice[byte](scope, len(unquoted))

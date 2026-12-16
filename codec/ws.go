@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"math"
 
 	rg "github.com/DanielcoderX/rustygo"
 )
@@ -58,7 +59,11 @@ func ReadWSFrame(r io.Reader, scope *rg.Scope) (*WSFrame, error) {
 		if _, err := io.ReadFull(r, ext[:]); err != nil {
 			return nil, err
 		}
-		payloadLen = int64(binary.BigEndian.Uint64(ext[:]))
+		rawLen := binary.BigEndian.Uint64(ext[:])
+		if rawLen&(1<<63) != 0 || rawLen > uint64(math.MaxInt) {
+			return nil, ErrMalformedWSFrame
+		}
+		payloadLen = int64(rawLen)
 	}
 
 	var maskKey [4]byte

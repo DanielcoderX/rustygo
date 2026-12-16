@@ -1,7 +1,7 @@
-# RustyGo 🚀 `v1.0.0 GA`
+# RustyGo 🚀 `v1.1.1 GA`
 
 [![CI](https://github.com/DanielcoderX/rustygo/actions/workflows/ci.yml/badge.svg)](https://github.com/DanielcoderX/rustygo/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v1.0.0%20GA-blue.svg)](https://github.com/DanielcoderX/rustygo/releases)
+[![Release](https://img.shields.io/badge/release-v1.1.1%20GA-blue.svg)](https://github.com/DanielcoderX/rustygo/releases)
 [![Stability](https://img.shields.io/badge/SemVer-2.0.0-green.svg)](STABILITY.md)
 
 **Zero-cost memory primitives, Static Single Assignment (SSA) lifetime analysis, and transparent compiler integration for Go.**
@@ -65,7 +65,7 @@ flowchart TD
 | **Standard Go Heap Allocation (`make([]byte, 256)`)** | **50.80 ns** | **256 B** | **1 allocs** | Baseline |
 | **Standard Go JSON (`encoding/json.Unmarshal`)** | **955.1 ns** | **280 B** | **7 allocs** | Baseline |
 
-> *Note: the JSON scanner benchmark loop includes `Arena.EnterScope` (one small `Scope` heap allocation per iteration). The scanner itself performs 0 allocations (`codec/alloc_test.go`). The row above predates the zero-copy number-token change.*
+> *Note: As of `v1.1.1`, both `Arena.EnterScope` (when local) and `codec.JSONScanner` perform **0 B/op, 0 allocs/op** (`codec/alloc_test.go`). The table row above is from the original `v1.0.0` Ryzen baseline prior to the stack-allocated `Scope` and zero-copy number-token fixes.*
 
 > *Note: Microbenchmarks measure isolated allocation latency and deallocation overhead under synthetic loop conditions, not full end-to-end application throughput.*
 

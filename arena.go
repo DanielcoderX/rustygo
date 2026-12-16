@@ -525,26 +525,45 @@ func (a *Arena) WithScope(fn func(*Scope) error) (err error) {
 
 // ----------------- ScopedArena -----------------
 
+type scopePoison struct {
+	mu      sync.Mutex
+	pattern byte
+	allocs  [][]byte
+}
+
+func (p *scopePoison) record(buf []byte) {
+	p.mu.Lock()
+	p.allocs = append(p.allocs, buf)
+	p.mu.Unlock()
+}
+
+func (p *scopePoison) clear() {
+	p.mu.Lock()
+	for _, b := range p.allocs {
+		for i := range b {
+			b[i] = p.pattern
+		}
+	}
+	p.allocs = nil
+	p.mu.Unlock()
+}
+
 type Scope struct {
-	arena         *Arena
-	used          uint64
-	active        uint32
-	cleanups      []func()
-	poisonOnExit  bool
-	poisonPattern byte
-	poisonMu      sync.Mutex
-	allocs        [][]byte
+	arena    *Arena
+	used     uint64
+	active   uint32
+	cleanups []func()
+	poison   *scopePoison
 }
 
 // EnterScope returns a new scope. Scope allocations are concurrency-safe.
 func (a *Arena) EnterScope() *Scope {
 	GlobalMetrics.RecordScopeEnter()
-	return &Scope{
-		arena:         a,
-		active:        1,
-		poisonOnExit:  a.poisonOnExit,
-		poisonPattern: a.poisonPattern,
+	s := &Scope{arena: a, active: 1}
+	if a.poisonOnExit {
+		s.poison = &scopePoison{pattern: a.poisonPattern}
 	}
+	return s
 }
 
 // OnExit registers a function to run when the scope exits.
@@ -554,10 +573,8 @@ func (s *Scope) OnExit(fn func()) {
 
 func (s *Scope) trackAlloc(buf []byte) {
 	atomic.AddUint64(&s.used, uint64(len(buf)))
-	if s.poisonOnExit {
-		s.poisonMu.Lock()
-		s.allocs = append(s.allocs, buf)
-		s.poisonMu.Unlock()
+	if s.poison != nil {
+		s.poison.record(buf)
 	}
 }
 
@@ -624,15 +641,8 @@ func (s *Scope) Exit() {
 	}
 	s.cleanups = nil
 
-	if s.poisonOnExit {
-		s.poisonMu.Lock()
-		for _, b := range s.allocs {
-			for i := range b {
-				b[i] = s.poisonPattern
-			}
-		}
-		s.allocs = nil
-		s.poisonMu.Unlock()
+	if s.poison != nil {
+		s.poison.clear()
 	}
 }
 

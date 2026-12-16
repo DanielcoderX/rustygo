@@ -29,19 +29,36 @@ func ReadResponseBody(resp *http.Response, scope *Scope, maxBytes int64) ([]byte
 	if initialCap <= 0 || initialCap > 1024*1024 {
 		initialCap = 4096
 	}
+	if int64(initialCap) > maxBytes {
+		initialCap = int(maxBytes)
+	}
+	const minRead = 512
+	if initialCap < minRead {
+		initialCap = minRead
+	}
 
-	buf := NewArenaBuffer(scope, initialCap)
-	tmp := make([]byte, 8192)
+	var buf ArenaBuffer
+	buf.scope = scope
+	if scope != nil {
+		buf.buf = AllocSlice[byte](scope, initialCap)
+	} else {
+		buf.buf = make([]byte, initialCap)
+	}
 
-	var totalRead int64
 	for {
-		n, err := resp.Body.Read(tmp)
+		if len(buf.buf)-buf.len < minRead {
+			buf.grow(minRead)
+		}
+		dst := buf.buf[buf.len:]
+		if rem := maxBytes - int64(buf.len); rem < int64(len(dst)) {
+			dst = dst[:int(rem)+1]
+		}
+		n, err := resp.Body.Read(dst)
 		if n > 0 {
-			totalRead += int64(n)
-			if totalRead > maxBytes {
+			buf.len += n
+			if int64(buf.len) > maxBytes {
 				return nil, ErrResponseBodyTooLarge
 			}
-			_, _ = buf.Write(tmp[:n])
 		}
 		if err == io.EOF {
 			break

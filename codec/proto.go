@@ -122,15 +122,18 @@ func (d *ProtoDecoder) DecodeString(scope *rg.Scope) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	l := int(length)
-	if d.pos+l > len(d.data) {
+	if length > uint64(len(d.data)-d.pos) {
 		return "", io.ErrUnexpectedEOF
 	}
+	l := int(length)
 
 	raw := d.data[d.pos : d.pos+l]
 	d.pos += l
 
-	if scope != nil && l > 0 {
+	if l == 0 {
+		return "", nil
+	}
+	if scope != nil {
 		buf := rg.AllocSlice[byte](scope, l)
 		copy(buf, raw)
 		return unsafe.String(&buf[0], l), nil
@@ -144,15 +147,18 @@ func (d *ProtoDecoder) DecodeBytes(scope *rg.Scope) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := int(length)
-	if d.pos+l > len(d.data) {
+	if length > uint64(len(d.data)-d.pos) {
 		return nil, io.ErrUnexpectedEOF
 	}
+	l := int(length)
 
 	raw := d.data[d.pos : d.pos+l]
 	d.pos += l
 
-	if scope != nil && l > 0 {
+	if l == 0 {
+		return []byte{}, nil
+	}
+	if scope != nil {
 		buf := rg.AllocSlice[byte](scope, l)
 		copy(buf, raw)
 		return buf, nil
@@ -179,7 +185,7 @@ func (d *ProtoDecoder) SkipField(wireType WireType) error {
 		if err != nil {
 			return err
 		}
-		if d.pos+int(length) > len(d.data) {
+		if length > uint64(len(d.data)-d.pos) {
 			return io.ErrUnexpectedEOF
 		}
 		d.pos += int(length)

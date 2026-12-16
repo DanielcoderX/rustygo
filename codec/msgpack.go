@@ -207,13 +207,16 @@ func (d *MsgPackDecoder) DecodeString(scope *rg.Scope) (string, error) {
 		return "", ErrTypeMismatch
 	}
 
-	if d.pos+length > len(d.data) {
+	if length < 0 || length > len(d.data)-d.pos {
 		return "", io.ErrUnexpectedEOF
 	}
 
 	raw := d.data[d.pos : d.pos+length]
 	d.pos += length
 
+	if length == 0 {
+		return "", nil
+	}
 	if scope != nil {
 		buf := rg.AllocSlice[byte](scope, length)
 		copy(buf, raw)
@@ -252,13 +255,16 @@ func (d *MsgPackDecoder) DecodeBytes(scope *rg.Scope) ([]byte, error) {
 		return nil, ErrTypeMismatch
 	}
 
-	if d.pos+length > len(d.data) {
+	if length < 0 || length > len(d.data)-d.pos {
 		return nil, io.ErrUnexpectedEOF
 	}
 
 	raw := d.data[d.pos : d.pos+length]
 	d.pos += length
 
+	if length == 0 {
+		return []byte{}, nil
+	}
 	if scope != nil {
 		buf := rg.AllocSlice[byte](scope, length)
 		copy(buf, raw)

@@ -86,3 +86,50 @@ func TestArenaCacheGetScope(t *testing.T) {
 		t.Fatalf("expected bearer-xyz-123, got %s", val)
 	}
 }
+
+func TestArenaCacheEmptyKeyVal(t *testing.T) {
+	cache := rg.NewArenaCache(4096)
+	defer cache.Close()
+
+	cache.Set("", []byte("v"))
+	if v, ok := cache.Get(""); !ok || string(v) != "v" {
+		t.Fatalf("empty key: %q %v", v, ok)
+	}
+
+	cache.Set("emptyVal", []byte{})
+	if v, ok := cache.Get("emptyVal"); !ok || len(v) != 0 {
+		t.Fatalf("empty val: %v %v", v, ok)
+	}
+
+	arena := rg.NewArena(4096)
+	defer arena.Close()
+	scope := arena.EnterScope()
+	defer scope.Exit()
+
+	if v, ok := cache.GetScope("emptyVal", scope); !ok || len(v) != 0 {
+		t.Fatalf("GetScope empty val: %v %v", v, ok)
+	}
+}
+
+func TestArenaCacheConcurrentRotationPromotion(t *testing.T) {
+	// Small generation cap forces frequent rotations during concurrent Gets/Sets
+	cache := rg.NewArenaCache(512)
+	defer cache.Close()
+
+	var wg sync.WaitGroup
+	for w := 0; w < 16; w++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			payload := bytes.Repeat([]byte{byte('a' + id%26)}, 128)
+			for i := 0; i < 100; i++ {
+				k := fmt.Sprintf("k-%d-%d", id, i%8)
+				cache.Set(k, payload)
+				if got, ok := cache.Get(k); ok && len(got) != len(payload) {
+					t.Errorf("corrupted length %d", len(got))
+				}
+			}
+		}(w)
+	}
+	wg.Wait()
+}

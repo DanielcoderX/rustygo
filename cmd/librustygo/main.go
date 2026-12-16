@@ -27,7 +27,10 @@ func rustygo_arena_new(size C.int64_t) C.uintptr_t {
 	if sz <= 0 {
 		sz = 64 * 1024
 	}
-	a := rg.NewArena(sz)
+	a, err := rg.NewArenaOrErr(sz)
+	if err != nil {
+		return 0
+	}
 	id := handleSeq.Add(1)
 	arenas.Store(id, a)
 	return C.uintptr_t(id)
